@@ -1,0 +1,49 @@
+name: Benchmark
+
+on:
+  workflow_dispatch:
+    inputs:
+      cephalote_ref:
+        description: Cephalote git ref to benchmark
+        default: master
+      budget_seconds:
+        description: Per-target median wall-time budget (seconds)
+        default: '90'
+      runs:
+        description: Timed runs per target
+        default: '5'
+  push:
+    branches: [main, master]
+  schedule:
+    - cron: '17 5 * * 1' # weekly, catches upstream perf regressions
+
+permissions:
+  contents: read
+
+jobs:
+  bench:
+    name: Scan real-world repos
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.25'
+          cache: false
+
+      - name: Clone Cephalote (${{ github.event.inputs.cephalote_ref || 'master' }})
+        run: |
+          git clone --depth 1 --branch "${{ github.event.inputs.cephalote_ref || 'master' }}" \
+            https://github.com/Smiduweorc/Cephalote.git cephalote-src
+
+      - name: Build (treesitter profile, full parser fidelity)
+        working-directory: cephalote-src
+        run: CGO_ENABLED=1 go build -tags treesitter -o ../cephalote ./cmd/cephalote
+
+      - name: Benchmark against flask, django, openssl, gitea, kubernetes
+        env:
+          BUDGET_S: ${{ github.event.inputs.budget_seconds || '90' }}
+          RUNS: ${{ github.event.inputs.runs || '5' }}
+          BIN: ./cephalote
+        run: bash scripts/bench.sh
